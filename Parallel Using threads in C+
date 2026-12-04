@@ -1,0 +1,165 @@
+
+%%writefile /content/drive/MyDrive/Parallel_Word_Counter/parallel.cpp
+#include <iostream>
+#include <fstream>
+#include <string>
+#include <vector>
+#include <map>
+#include <thread>
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+
+using namespace std;
+
+// Each thread counts words in its assigned section.
+void countWords(
+    const vector<string>& words,
+    int start,
+    int end,
+    map<string, int>& localFrequency
+) {
+    for (int i = start; i < end; i++) {
+        localFrequency[words[i]]++;
+    }
+}
+
+int main(int argc, char* argv[]) {
+
+    // Step 1: Select the input file.
+    string filename =
+        "/content/drive/MyDrive/Parallel_Word_Counter/input/small.txt";
+
+    if (argc >= 2) {
+        filename = argv[1];
+    }
+
+    // Step 2: Select the number of threads.
+    int numberOfThreads = 4;
+
+    if (argc >= 3) {
+        numberOfThreads = stoi(argv[2]);
+    }
+
+    if (numberOfThreads < 1) {
+        cerr << "Error: Number of threads must be at least 1.\n";
+        return 1;
+    }
+
+    // Step 3: Open the input file.
+    ifstream inputFile(filename);
+
+    if (!inputFile.is_open()) {
+        cerr << "Error: Cannot open input file!\n";
+        return 1;
+    }
+
+    // Step 4: Start measuring execution time.
+    auto startTime = chrono::steady_clock::now();
+
+    // Step 5: Read and clean the words.
+    vector<string> words;
+    string word;
+
+    while (inputFile >> word) {
+
+        transform(word.begin(), word.end(), word.begin(),
+                  [](unsigned char ch) {
+                      return tolower(ch);
+                  });
+
+        word.erase(
+            remove_if(word.begin(), word.end(),
+                      [](unsigned char ch) {
+                          return !isalnum(ch);
+                      }),
+            word.end()
+        );
+
+        if (!word.empty()) {
+            words.push_back(word);
+        }
+    }
+
+    inputFile.close();
+
+    // Step 6: Divide the words among threads.
+    int totalWords = words.size();
+
+    if (totalWords == 0) {
+        auto endTime = chrono::steady_clock::now();
+
+        cout << "\n===== PARALLEL WORD FREQUENCY COUNTER =====\n";
+        cout << "Total words: 0\n";
+        cout << "Unique words: 0\n";
+        cout << "Threads used: 0\n";
+        cout << "Execution Time: "
+             << chrono::duration<double, milli>(
+                    endTime - startTime
+                ).count()
+             << " milliseconds\n";
+
+        return 0;
+    }
+
+    if (numberOfThreads > totalWords) {
+        numberOfThreads = totalWords;
+    }
+
+    // Each thread gets its own frequency map.
+    vector<map<string, int>> localResults(numberOfThreads);
+    vector<thread> threads;
+
+    for (int i = 0; i < numberOfThreads; i++) {
+
+        int chunkStart = i * totalWords / numberOfThreads;
+        int chunkEnd = (i + 1) * totalWords / numberOfThreads;
+
+        threads.emplace_back(
+            countWords,
+            cref(words),
+            chunkStart,
+            chunkEnd,
+            ref(localResults[i])
+        );
+    }
+
+    // Step 7: Wait for all threads to finish.
+    for (auto& t : threads) {
+        t.join();
+    }
+
+    // Step 8: Combine the individual thread results.
+    map<string, int> finalFrequency;
+
+    for (const auto& localMap : localResults) {
+        for (const auto& item : localMap) {
+            finalFrequency[item.first] += item.second;
+        }
+    }
+
+    // Step 9: Stop measuring execution time.
+    auto endTime = chrono::steady_clock::now();
+
+    double executionTime =
+        chrono::duration<double, milli>(endTime - startTime).count();
+
+    // Step 10: Display final results.
+    cout << "\n===== PARALLEL WORD FREQUENCY COUNTER =====\n";
+
+    cout << "Input file: " << filename << endl;
+    cout << "Total words: " << totalWords << endl;
+    cout << "Unique words: " << finalFrequency.size() << endl;
+    cout << "Threads used: " << threads.size() << endl;
+
+    cout << "\nWord Frequencies:\n";
+
+    for (const auto& item : finalFrequency) {
+        cout << item.first << " : " << item.second << endl;
+    }
+
+    cout << "\nExecution Time: "
+         << executionTime << " milliseconds\n";
+
+    return 0;
+}
