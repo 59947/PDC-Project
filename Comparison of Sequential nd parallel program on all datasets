@@ -1,0 +1,19 @@
+%%bash
+PROJECT="/content/drive/MyDrive/Parallel_Word_Counter"
+
+for DATASET in small medium large
+do
+    echo "=================================="
+    echo "DATASET: $DATASET"
+    echo "=================================="
+
+    echo "--- SEQUENTIAL ---"
+    grep -E "Total words|Unique words|Execution Time" \
+    "$PROJECT/results/sequential_${DATASET}.txt"
+
+    echo "--- PARALLEL (4 threads) ---"
+    grep -E "Total words|Unique words|Threads used|Execution Time" \
+    "$PROJECT/results/parallel_${DATASET}.txt"
+
+    echo ""
+done
