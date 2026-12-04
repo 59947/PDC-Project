@@ -1,0 +1,281 @@
+%%writefile /content/drive/MyDrive/Parallel_Word_Counter/distributed.cpp
+
+#include <iostream>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+#include <map>
+#include <algorithm>
+#include <cctype>
+#include <mpi.h>
+
+using namespace std;
+
+// Clean and normalize each word
+string cleanWord(string word) {
+
+    transform(word.begin(), word.end(), word.begin(),
+              [](unsigned char ch) {
+                  return tolower(ch);
+              });
+
+    word.erase(
+        remove_if(word.begin(), word.end(),
+                  [](unsigned char ch) {
+                      return !isalnum(ch);
+                  }),
+        word.end()
+    );
+
+    return word;
+}
+
+int main(int argc, char* argv[]) {
+
+    MPI_Init(&argc, &argv);
+
+    int rank, size;
+
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &size);
+
+    string filename =
+        "/content/drive/MyDrive/Parallel_Word_Counter/input/small.txt";
+
+    if (argc >= 2) {
+        filename = argv[1];
+    }
+
+    int fileStatus = 1;
+    vector<string> words;
+
+    MPI_Barrier(MPI_COMM_WORLD);
+    double startTime = MPI_Wtime();
+
+    // STEP 1: Master process reads the input file.
+    if (rank == 0) {
+
+        ifstream inputFile(filename);
+        string word;
+
+        if (inputFile.is_open()) {
+
+            while (inputFile >> word) {
+
+                word = cleanWord(word);
+
+                if (!word.empty()) {
+                    words.push_back(word);
+                }
+            }
+
+            inputFile.close();
+        }
+        else {
+            fileStatus = 0;
+        }
+    }
+
+    // Inform all processes if file reading failed.
+    MPI_Bcast(&fileStatus, 1, MPI_INT, 0, MPI_COMM_WORLD);
+
+    if (!fileStatus) {
+
+        if (rank == 0) {
+            cerr << "Error: Cannot open input file!\n";
+        }
+
+        MPI_Finalize();
+        return 1;
+    }
+
+    // STEP 2: Master divides words among processes.
+    vector<string> chunks(size);
+    vector<int> sendCounts(size);
+    vector<int> displacements(size);
+
+    vector<char> sendBuffer;
+
+    if (rank == 0) {
+
+        int totalWords = words.size();
+
+        for (int i = 0; i < size; i++) {
+
+            int start = i * totalWords / size;
+            int end = (i + 1) * totalWords / size;
+
+            for (int j = start; j < end; j++) {
+                chunks[i] += words[j] + "\n";
+            }
+        }
+
+        int offset = 0;
+
+        for (int i = 0; i < size; i++) {
+
+            sendCounts[i] = chunks[i].size();
+            displacements[i] = offset;
+
+            sendBuffer.insert(
+                sendBuffer.end(),
+                chunks[i].begin(),
+                chunks[i].end()
+            );
+
+            offset += sendCounts[i];
+        }
+    }
+
+    // STEP 3: Send each process its assigned word chunk.
+    int receiveCount = 0;
+
+    MPI_Scatter(
+        rank == 0 ? sendCounts.data() : nullptr,
+        1,
+        MPI_INT,
+        &receiveCount,
+        1,
+        MPI_INT,
+        0,
+        MPI_COMM_WORLD
+    );
+
+    vector<char> receiveBuffer(receiveCount);
+
+    MPI_Scatterv(
+        rank == 0 && !sendBuffer.empty()
+            ? sendBuffer.data() : nullptr,
+        rank == 0 ? sendCounts.data() : nullptr,
+        rank == 0 ? displacements.data() : nullptr,
+        MPI_CHAR,
+        receiveCount > 0 ? receiveBuffer.data() : nullptr,
+        receiveCount,
+        MPI_CHAR,
+        0,
+        MPI_COMM_WORLD
+    );
+
+    // STEP 4: Each process counts its own words.
+    map<string, int> localFrequency;
+
+    string receivedText(
+        receiveBuffer.begin(),
+        receiveBuffer.end()
+    );
+
+    istringstream input(receivedText);
+
+    string localWord;
+
+    while (input >> localWord) {
+        localFrequency[localWord]++;
+    }
+
+    // STEP 5: Convert local results into transferable text.
+    string localResult;
+
+    for (const auto& item : localFrequency) {
+
+        localResult += item.first;
+        localResult += " ";
+        localResult += to_string(item.second);
+        localResult += "\n";
+    }
+
+    int localResultSize = localResult.size();
+
+    // STEP 6: Gather result sizes at the master process.
+    vector<int> resultSizes(size);
+    vector<int> resultDisplacements(size);
+
+    MPI_Gather(
+        &localResultSize,
+        1,
+        MPI_INT,
+        rank == 0 ? resultSizes.data() : nullptr,
+        1,
+        MPI_INT,
+        0,
+        MPI_COMM_WORLD
+    );
+
+    vector<char> gatheredResults;
+    int totalResultSize = 0;
+
+    if (rank == 0) {
+
+        for (int i = 0; i < size; i++) {
+
+            resultDisplacements[i] = totalResultSize;
+
+            totalResultSize += resultSizes[i];
+        }
+
+        gatheredResults.resize(totalResultSize);
+    }
+
+    // STEP 7: Gather partial frequency results.
+    MPI_Gatherv(
+        localResultSize > 0 ? localResult.data() : nullptr,
+        localResultSize,
+        MPI_CHAR,
+        rank == 0 && totalResultSize > 0
+            ? gatheredResults.data() : nullptr,
+        rank == 0 ? resultSizes.data() : nullptr,
+        rank == 0 ? resultDisplacements.data() : nullptr,
+        MPI_CHAR,
+        0,
+        MPI_COMM_WORLD
+    );
+
+    // STEP 8: Master combines all partial frequency maps.
+    if (rank == 0) {
+
+        map<string, int> finalFrequency;
+
+        string allResults(
+            gatheredResults.begin(),
+            gatheredResults.end()
+        );
+
+        istringstream resultStream(allResults);
+
+        string resultWord;
+        int count;
+
+        while (resultStream >> resultWord >> count) {
+            finalFrequency[resultWord] += count;
+        }
+
+        double endTime = MPI_Wtime();
+
+        int totalWords = 0;
+
+        for (const auto& item : finalFrequency) {
+            totalWords += item.second;
+        }
+
+        cout << "\n===== DISTRIBUTED WORD FREQUENCY COUNTER =====\n";
+
+        cout << "Input file: " << filename << endl;
+        cout << "Total words: " << totalWords << endl;
+        cout << "Unique words: " << finalFrequency.size() << endl;
+        cout << "MPI processes used: " << size << endl;
+
+        cout << "\nWord Frequencies:\n";
+
+        for (const auto& item : finalFrequency) {
+            cout << item.first << " : " << item.second << endl;
+        }
+
+        cout << "\nExecution Time: "
+             << (endTime - startTime) * 1000
+             << " milliseconds\n";
+    }
+
+    MPI_Finalize();
+
+    return 0;
+}
