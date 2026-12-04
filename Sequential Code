@@ -1,0 +1,78 @@
+%%writefile /content/drive/MyDrive/Parallel_Word_Counter/sequential.cpp
+
+#include <iostream>
+#include <fstream>
+#include <string>
+#include <map>
+#include <algorithm>
+#include <cctype>
+#include <chrono>
+
+using namespace std;
+
+int main(int argc, char* argv[]) {
+
+    string filename =
+        "/content/drive/MyDrive/Parallel_Word_Counter/input/small.txt";
+
+    if (argc >= 2) {
+        filename = argv[1];
+    }
+
+    ifstream inputFile(filename);
+
+    if (!inputFile.is_open()) {
+        cerr << "Error: Cannot open input file!\n";
+        return 1;
+    }
+
+    map<string, int> wordFrequency;
+    string word;
+    int totalWords = 0;
+
+    auto start = chrono::steady_clock::now();
+
+    while (inputFile >> word) {
+
+        transform(word.begin(), word.end(), word.begin(),
+                  [](unsigned char ch) {
+                      return tolower(ch);
+                  });
+
+        word.erase(
+            remove_if(word.begin(), word.end(),
+                      [](unsigned char ch) {
+                          return !isalnum(ch);
+                      }),
+            word.end()
+        );
+
+        if (!word.empty()) {
+            wordFrequency[word]++;
+            totalWords++;
+        }
+    }
+
+    inputFile.close();
+
+    auto end = chrono::steady_clock::now();
+
+    double executionTime =
+        chrono::duration<double, milli>(end - start).count();
+
+    cout << "\n===== SEQUENTIAL WORD FREQUENCY COUNTER =====\n";
+    cout << "Input file: " << filename << endl;
+    cout << "Total words: " << totalWords << endl;
+    cout << "Unique words: " << wordFrequency.size() << endl;
+
+    cout << "\nWord Frequencies:\n";
+
+    for (const auto& item : wordFrequency) {
+        cout << item.first << " : " << item.second << endl;
+    }
+
+    cout << "\nExecution Time: "
+         << executionTime << " milliseconds\n";
+
+    return 0;
+}
