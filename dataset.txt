@@ -1,0 +1,21 @@
+small_data = """
+computer science is an important field
+software development requires programming skills
+parallel computing divides tasks into smaller parts
+distributed systems use multiple connected computers
+computer networks allow devices to exchange information
+programming languages help developers create software
+parallel processing improves computational performance
+students learn algorithms data structures and programming
+computer systems use memory storage and processors
+software engineers solve problems using logical thinking
+distributed computing uses communication between processes
+parallel systems execute multiple tasks at the same time
+"""
+
+file_path = os.path.join(project_path, "input", "small.txt")
+
+with open(file_path, "w") as file:
+    file.write(small_data)
+
+print("small.txt created successfully!")
