@@ -1,0 +1,16 @@
+import os
+
+project_path = "/content/drive/MyDrive/Parallel_Word_Counter"
+
+folders = [
+    "input",
+    "results",
+    "report"
+]
+
+for folder in folders:
+    os.makedirs(os.path.join(project_path, folder), exist_ok=True)
+
+print("Project folders created successfully!")
+print("Project location:", project_path)
+
