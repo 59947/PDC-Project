@@ -1,0 +1,46 @@
+%%bash
+
+PROJECT="/content/drive/MyDrive/Parallel_Word_Counter"
+OUTPUT="$PROJECT/results/performance_results.csv"
+
+echo "Dataset,Words,Threads,Sequential_ms,Parallel_ms,Speedup,Efficiency_percent" > "$OUTPUT"
+
+for DATASET in medium large
+do
+    if [ "$DATASET" = "medium" ]; then
+        WORDS=100000
+    else
+        WORDS=1000000
+    fi
+
+    SEQ_FILE="$PROJECT/results/sequential_${DATASET}.txt"
+
+    SEQ_TIME=$(grep "Execution Time:" "$SEQ_FILE" | awk '{print $3}')
+
+    for THREADS in 1 2 4 8
+    do
+        PAR_FILE="$PROJECT/results/parallel_${DATASET}_${THREADS}_threads.txt"
+
+        PAR_TIME=$(grep "Execution Time:" "$PAR_FILE" | awk '{print $3}')
+
+        if [ -z "$SEQ_TIME" ] || [ -z "$PAR_TIME" ]; then
+            echo "Missing timing for $DATASET with $THREADS threads"
+            continue
+        fi
+
+        awk -v d="$DATASET" \
+            -v w="$WORDS" \
+            -v t="$THREADS" \
+            -v s="$SEQ_TIME" \
+            -v p="$PAR_TIME" \
+            'BEGIN {
+                speedup = s / p
+                efficiency = (speedup / t) * 100
+                printf "%s,%d,%d,%.6f,%.6f,%.4f,%.2f\n",
+                d,w,t,s,p,speedup,efficiency
+            }' >> "$OUTPUT"
+    done
+done
+
+echo "Performance results created!"
+cat "$OUTPUT"
